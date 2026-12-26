@@ -250,6 +250,21 @@ These files should be added to `.gitignore` if you don't want to share sync stat
 
 ## Development
 
+### Sync tests
+
+From the repository root, run `npm test` for compatibility or `npm test -- --config vitest.contract.config.ts` for whole-run atomicity. Both use temporary vaults, a loopback HTTP endpoint and a test key. The CLI tests launch `cmd.ts` in a separate process and reopen the saved state to classify the next sync. The fixture checks that note writes and uploads defer commit. The compatibility tests also check that unchanged Markdown triggers an empty push to discover attachments.
+
+The contract suite is expected to fail until an unconfirmed run stops advancing the local base. Two legacy checks deliberately remain in the compatibility suite:
+
+- `../execute.test.ts` ("updates syncState only for successfully pushed files") records the one path listed in a partial response. `atomic-sync.contract.ts` requires neither path to advance.
+- `../sync-failures.test.ts` ("a push batch that fails") keeps the other batch's progress. The contract rejects the second batch of 101 edits and requires the first 100 to remain uncommitted too.
+
+`atomic-sync.fixture.ts` returns one confirmed update in two ways: it omits the second note or lists both notes but only the first in `updated`. Neither simulates an explicit mismatch: `../../operations.graphql` does not select `hashMismatches` on pushes or hides.
+
+The fixture drops the commit reply both with and without publishing the new hashes. After acceptance, a second CLI process must not push the same changes again. These tests do not cover a competing edit before restart or prove server-side atomicity.
+
+### CLI commands
+
 ```bash
 # Run from source
 npm run sync -- --folder ./vault --api-key xxx
