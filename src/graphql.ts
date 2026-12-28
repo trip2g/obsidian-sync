@@ -2290,13 +2290,25 @@ export type HealthCheckStatus =
   | 'OK'
   | 'WARNING';
 
+export type HideNoteInput = {
+  expectedHash?: InputMaybe<Scalars['String']['input']>;
+  path: Scalars['String']['input'];
+};
+
 export type HideNotesInput = {
-  paths: Array<Scalars['String']['input']>;
+  notes?: Array<HideNoteInput>;
+  paths?: Array<Scalars['String']['input']>;
+};
+
+export type NoteHashMismatch = {
+  actualHash: Scalars['String']['output'];
+  path: Scalars['String']['output'];
 };
 
 export type HideNotesOrErrorPayload = ErrorPayload | HideNotesPayload;
 
 export type HideNotesPayload = {
+  hashMismatches: Array<NoteHashMismatch>;
   success: Scalars['Boolean']['output'];
 };
 
@@ -3365,7 +3377,7 @@ export type HideNotesMutationVariables = Exact<{
 
 export type HideNotesMutation = { hideNotes:
     | { message: string }
-    | { success: boolean }
+    | { success: boolean, hashMismatches: Array<{ path: string }> }
    };
 
 export type UploadNoteAssetMutationVariables = Exact<{
@@ -3474,6 +3486,9 @@ export const HideNotesDocument = gql`
   hideNotes(input: $input) {
     ... on HideNotesPayload {
       success
+      hashMismatches {
+        path
+      }
     }
     ... on ErrorPayload {
       message

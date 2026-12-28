@@ -7,7 +7,9 @@ import { App, TFile, TFolder, requestUrl } from "obsidian";
 import type { Sdk } from "./graphql";
 import { isAlwaysPublishable, isSafeVaultPath, PathOutsideVaultError, assetFetchTarget } from "./sync/utils";
 import { uploadWithRetry, AssetTooLargeError } from "./sync/upload-retry";
+import { refusedHides } from "./sync/hide";
 import type {
+	HideTarget,
 	SyncEnv,
 	SyncState,
 	LocalFile,
@@ -236,15 +238,11 @@ export class ObsidianSyncEnv implements SyncEnv {
 		}));
 	}
 
-	async hideNotes(paths: string[]): Promise<void> {
-		if (paths.length === 0) {
-			return;
-		}
+	async hideNotes(notes: HideTarget[]): Promise<string[]> {
+		if (notes.length === 0) return [];
 
-		const result = await this.sdk.HideNotes({ input: { paths } });
-		if ("message" in result.hideNotes) {
-			throw new Error(`Hide failed: ${result.hideNotes.message}`);
-		}
+		const result = await this.sdk.HideNotes({ input: { notes } });
+		return refusedHides(result.hideNotes);
 	}
 
 	async fetchNoteContents(paths: string[]): Promise<NoteContent[]> {

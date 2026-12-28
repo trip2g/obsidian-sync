@@ -7,6 +7,7 @@ export type SyncAction =
 	| "conflict"
 	| "local_only"
 	| "remote_only"
+	| "delete_conflict"
 	| "local_deleted"
 	| "server_deleted";
 
@@ -17,6 +18,11 @@ export interface LocalFile {
 	mtime: number;
 	/** Size in bytes; with mtime, decides whether a cached hash still holds. */
 	size?: number;
+}
+
+export interface HideTarget {
+	path: string;
+	expectedHash: string;
 }
 
 export interface ServerHash {
@@ -52,6 +58,7 @@ export interface SyncPlan {
 	conflicts: FileClassification[];
 	localOnly: FileClassification[];
 	remoteOnly: FileClassification[];
+	deleteConflicts: FileClassification[];
 	localDeleted: FileClassification[];
 	serverDeleted: FileClassification[];
 	unchanged: number;
@@ -233,7 +240,8 @@ export interface SyncEnv extends ClassifyEnv {
 
 	// Server operations
 	pushNotes(updates: NoteUpdate[], skipCommit: boolean): Promise<PushedNote[]>;
-	hideNotes(paths: string[]): Promise<void>;
+	/** Return the paths the server refused because the content changed. */
+	hideNotes(notes: HideTarget[]): Promise<string[]>;
 	fetchNoteContents(paths: string[]): Promise<NoteContent[]>;
 	fetchNoteAssets(paths: string[]): Promise<NoteAssetInfo[]>;
 	uploadAsset(params: UploadAssetParams): Promise<boolean>;

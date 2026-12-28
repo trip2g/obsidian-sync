@@ -21,6 +21,7 @@ function emptyPlan(): SyncPlan {
 		conflicts: [],
 		localOnly: [],
 		remoteOnly: [],
+		deleteConflicts: [],
 		localDeleted: [],
 		serverDeleted: [],
 		unchanged: 0,
@@ -99,7 +100,7 @@ function createMockEnv(options: {
 				assets: [],
 			})) as PushedNote[];
 		}),
-		hideNotes: vi.fn().mockResolvedValue(undefined),
+		hideNotes: vi.fn().mockResolvedValue([]),
 		fetchNoteContents: vi.fn().mockImplementation(async (paths: string[]) => {
 			return paths
 				.filter((p) => serverContents[p] !== undefined)
@@ -618,7 +619,7 @@ describe("executePlan", () => {
 
 			await executePlan(env, plan);
 
-			expect(env.hideNotes).toHaveBeenCalledWith(["deleted.md"]);
+			expect(env.hideNotes).toHaveBeenCalledWith([{ path: "deleted.md", expectedHash: "remote_hash" }]);
 			expect(syncState.files["deleted.md"]).toBeUndefined();
 		});
 	});
@@ -644,7 +645,8 @@ describe("executePlan", () => {
 				return updates.map((u: { path: string }) => ({ id: u.path, path: u.path, assets: [] }));
 			});
 			(env.hideNotes as ReturnType<typeof vi.fn>).mockImplementation(async (paths) => {
-				callOrder.push(`hide:${paths.join(",")}`);
+				callOrder.push(`hide:${paths.map((note: { path: string }) => note.path).join(",")}`);
+				return [];
 			});
 
 			const plan = emptyPlan();

@@ -29,12 +29,13 @@ export function formatPlanSummary(plan: SyncPlan, conflictResolution: CliConflic
 		["To pull", plan.pulls.length, "downloaded over the local file"],
 		["Remote only", plan.remoteOnly.length, "downloaded as new local files"],
 		["Conflicts", plan.conflicts.length, CONFLICT_EFFECT[conflictResolution]],
+		["Delete conflicts", plan.deleteConflicts.length, "server edits kept, manual review required"],
 		["Local deleted", plan.localDeleted.length, "hidden on the server"],
 		["Server deleted", plan.serverDeleted.length, "kept locally, state updated"],
 	];
 
 	return rows.map(([label, count, effect]) => {
-		const head = `  ${`${label}:`.padEnd(16)}${count}`;
+		const head = `  ${`${label}:`.padEnd(18)}${count}`;
 		return count > 0 && effect ? `${head}  — ${effect}` : head;
 	});
 }

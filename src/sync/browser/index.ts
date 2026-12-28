@@ -3,10 +3,13 @@
  * Uses browser-fs-access for cross-browser compatibility.
  */
 
+import type { HideNotesMutation } from "../../graphql";
 import { directoryOpen, fileSave } from "browser-fs-access";
 import { isAlwaysPublishable, isSafeVaultPath, sameOrigin, resolveAssetUrl } from "../utils";
 import { AssetTooLargeError } from "../upload-retry";
+import { refusedHides } from "../hide";
 import type {
+	HideTarget,
 	SyncEnv,
 	SyncState,
 	LocalFile,
@@ -466,33 +469,19 @@ export class BrowserEnv implements SyncEnv {
 		}));
 	}
 
-	async hideNotes(paths: string[]): Promise<void> {
-		if (paths.length === 0) return;
+	async hideNotes(notes: HideTarget[]): Promise<string[]> {
+		if (notes.length === 0) return [];
 
 		const query = `mutation HideNotes($input: HideNotesInput!) {
 			hideNotes(input: $input) {
-				... on ErrorPayload {
-					__typename
-					message
-				}
-				... on HideNotesPayload {
-					__typename
-					success
-				}
+				... on ErrorPayload { message }
+				... on HideNotesPayload { success hashMismatches { path } }
 			}
 		}`;
-
-		const result = await this.graphqlRequest<{
-			hideNotes:
-				| { __typename: "ErrorPayload"; message: string }
-				| { __typename: "HideNotesPayload"; success: boolean };
-		}>(query, { input: { paths } });
-
-		if (result.hideNotes.__typename === "ErrorPayload") {
-			throw new Error(`Hide failed: ${result.hideNotes.message}`);
-		}
-
-		this.log(`Hidden ${paths.length} notes`);
+		const result = await this.graphqlRequest<HideNotesMutation>(query, { input: { notes } });
+		const refused = refusedHides(result.hideNotes);
+		this.log(`Hidden ${notes.length - refused.length} notes`);
+		return refused;
 	}
 
 	async fetchNoteContents(paths: string[]): Promise<NoteContent[]> {

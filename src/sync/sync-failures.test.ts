@@ -66,9 +66,14 @@ class World {
 				for (const u of updates) this.server.set(u.path, u.content);
 				return [...this.server.keys()].map((p) => ({ id: p, path: p, assets: [] }));
 			},
-			hideNotes: async (paths: string[]) => {
+			hideNotes: async (notes) => {
 				if (this.failHide) throw new Error("Hide failed: timeout");
-				for (const p of paths) this.server.delete(p);
+				const refused: string[] = [];
+				for (const { path, expectedHash } of notes) {
+					if (h(this.server.get(path)!) !== expectedHash) refused.push(path);
+					else this.server.delete(path);
+				}
+				return refused;
 			},
 			fetchNoteContents: async (paths: string[]) =>
 				paths.filter((p) => this.server.has(p)).map((p) => ({ path: p, content: this.server.get(p) as string })),
@@ -248,6 +253,47 @@ describe("a conflict resolved with keep_both", () => {
 		expect(w.disk.get("n.md")).toBe("local edit");
 		expect(w.server.get("n.md")).toBe("local edit");
 		expect(w.server.get("n (server).md")).toBe("server edit");
+	});
+});
+
+describe("a local delete against a remote edit", () => {
+	it.each([false, true])("preserves the remote edit and the original base on retry (twoWaySync=%s)", async (twoWaySync) => {
+		const w = new World();
+		await w.baseline("n.md", "base");
+		w.disk.delete("n.md");
+		w.server.set("n.md", "remote edit");
+
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const env = w.env();
+			const plan = filterPlan(await classifySync(env), { twoWaySync });
+			const result = await executePlan(env, plan, { twoWaySync });
+
+			expect(w.server.get("n.md")).toBe("remote edit");
+			expect(w.disk.has("n.md")).toBe(false);
+			expect(w.state.files["n.md"]).toBe(h("base"));
+			expect(result.errors).toEqual([expect.stringMatching(/delete conflict.*n\.md/i)]);
+			expect(result.pushErrors).toEqual(result.errors);
+			expect(plan.localDeleted).toHaveLength(0);
+		}
+	});
+
+	it("keeps only the refused path pending when one note changes after planning", async () => {
+		const w = new World();
+		await w.baseline("a.md", "a0");
+		await w.baseline("b.md", "b0");
+		w.disk.delete("a.md");
+		w.disk.delete("b.md");
+		const env = w.env();
+		const plan = filterPlan(await classifySync(env), { twoWaySync: true });
+		w.server.set("b.md", "late edit");
+
+		const result = await executePlan(env, plan, { twoWaySync: true });
+		expect(w.server.has("a.md")).toBe(false);
+		expect(w.server.get("b.md")).toBe("late edit");
+		expect(w.state.files).toEqual({ "b.md": h("b0") });
+		expect(result.errors).toEqual([expect.stringMatching(/delete conflict.*b\.md/i)]);
+		expect((await w.sync()).errors).toHaveLength(1);
+		expect(w.server.get("b.md")).toBe("late edit");
 	});
 });
 

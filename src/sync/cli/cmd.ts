@@ -280,6 +280,10 @@ Deletions:
   effects before and after the first sync. Check the "Local deleted" line, and
   --dry-run, before syncing a tree you have removed files from.
 
+  If a locally deleted note changed on the server since the last sync, the
+  server edit stays visible. Review the delete conflict and restore the
+  desired version locally. --conflict-resolution does not override this check.
+
   A note deleted on the server is reported as "Server deleted"; the CLI keeps
   the local copy.
 
@@ -507,6 +511,10 @@ async function main(): Promise<void> {
 	}
 	console.log("-".repeat(40));
 
+	for (const file of filteredPlan.deleteConflicts) {
+		console.log(`  Delete conflict: ${JSON.stringify(file.path)}`);
+	}
+
 	// Print details if verbose
 	if (args.verbose) {
 		if (filteredPlan.pushes.length > 0) {
@@ -553,6 +561,7 @@ async function main(): Promise<void> {
 		filteredPlan.pulls.length +
 		filteredPlan.remoteOnly.length +
 		filteredPlan.conflicts.length +
+		filteredPlan.deleteConflicts.length +
 		filteredPlan.localDeleted.length +
 		filteredPlan.serverDeleted.length;
 

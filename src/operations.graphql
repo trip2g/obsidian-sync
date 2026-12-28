@@ -78,6 +78,9 @@ mutation HideNotes($input: HideNotesInput!) {
 	hideNotes(input: $input) {
 		... on HideNotesPayload {
 			success
+			hashMismatches {
+				path
+			}
 		}
 		... on ErrorPayload {
 			message

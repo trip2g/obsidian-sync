@@ -26,6 +26,7 @@ function makePlan(classifications: FileClassification[]): SyncPlan {
 		conflicts: [],
 		localOnly: [],
 		remoteOnly: [],
+		deleteConflicts: [],
 		localDeleted: [],
 		serverDeleted: [],
 		unchanged: 0,
@@ -51,6 +52,9 @@ function makePlan(classifications: FileClassification[]): SyncPlan {
 			case "remote_only":
 				plan.remoteOnly.push(c);
 				break;
+			case "delete_conflict":
+				plan.deleteConflicts.push(c);
+				break;
 			case "local_deleted":
 				plan.localDeleted.push(c);
 				break;
@@ -64,6 +68,22 @@ function makePlan(classifications: FileClassification[]): SyncPlan {
 }
 
 describe("filterPlan", () => {
+	it("does not turn a delete conflict into a blind push, prune or exclusion", () => {
+		const file = {
+			path: "edited.md",
+			action: classifyFile(null, "edit", "base"),
+			localHash: null,
+			remoteHash: "edit",
+			lastSyncedHash: "base",
+		};
+		for (const options of [{ twoWaySync: false, prune: true }, { twoWaySync: true, isExcluded: () => true }]) {
+			const filtered = filterPlan(makePlan([file]), options);
+			expect(filtered.deleteConflicts).toEqual([file]);
+			expect(filtered.localDeleted).toEqual([]);
+			expect(filtered.pushes).toEqual([]);
+		}
+	});
+
 	describe("twoWaySync: true (full sync)", () => {
 		it("keeps all actions when twoWaySync is true", () => {
 			const plan = makePlan([

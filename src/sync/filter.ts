@@ -36,11 +36,20 @@ export function filterPlan(plan: SyncPlan, options: FilterOptions): SyncPlan {
 	const conflicts: FileClassification[] = [];
 	const localOnly: FileClassification[] = [];
 	const remoteOnly: FileClassification[] = [];
+	const deleteConflicts: FileClassification[] = [];
 	const localDeleted: FileClassification[] = [];
 	const serverDeleted: FileClassification[] = [];
 	let unchanged = 0;
 
 	for (const c of plan.classifications) {
+		// A missing local file has no content to push or merge. Keep the
+		// conflict out of both the push-only and prune/exclude hide paths.
+		if (c.action === "delete_conflict") {
+			filteredClassifications.push(c);
+			deleteConflicts.push(c);
+			continue;
+		}
+
 		// Excluded paths are never pushed. If they exist on the server, hide them
 		// (treat as local_deleted); otherwise drop them entirely.
 		if (excluded(c.path)) {
@@ -141,6 +150,7 @@ export function filterPlan(plan: SyncPlan, options: FilterOptions): SyncPlan {
 		conflicts,
 		localOnly,
 		remoteOnly,
+		deleteConflicts,
 		localDeleted,
 		serverDeleted,
 		unchanged,

@@ -47,7 +47,7 @@ class FakeVault {
 				}
 				return updates.map((u) => ({ id: u.path, path: u.path, assets: [] }));
 			},
-			hideNotes: async () => {},
+			hideNotes: async () => [],
 			fetchNoteContents: async (paths: string[]) =>
 				paths.filter((p) => this.server.has(p)).map((p) => ({ path: p, content: this.server.get(p) as string })),
 			fetchNoteAssets: async () => [],

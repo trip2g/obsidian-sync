@@ -10,6 +10,10 @@ This plugin syncs a folder of your Obsidian vault with your own [trip2g](https:/
 
 We have not tested two-way sync next to another sync tool (Obsidian Sync, iCloud, Git) on the same folder. If you try it, back up first.
 
+**Deleting a synced note locally can hide it on the server in either sync mode.** If the server copy changed since the last sync, the client reports a delete conflict and keeps the server edit visible. Review the server version and restore it locally to accept it. To delete it after review, sync the matching versions first, then delete the local file and sync again.
+
+Hiding notes requires a server that supports `hideNotes` with `expectedHash` and `hashMismatches`. If the server cannot confirm a conditional hide, the client reports an error and keeps the previous sync record.
+
 ## What you need
 
 A trip2g server and an API key for it. Pick one:

@@ -127,8 +127,9 @@ function makeFakeEnv(model: FakeEnvModel, syncState: SyncState): SyncEnv {
 			}
 			return notes;
 		},
-		async hideNotes(paths: string[]): Promise<void> {
-			for (const p of paths) model.server.delete(p);
+		async hideNotes(notes) {
+			for (const { path } of notes) model.server.delete(path);
+			return [];
 		},
 		async fetchNoteContents(paths: string[]): Promise<NoteContent[]> {
 			const out: NoteContent[] = [];

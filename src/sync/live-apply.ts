@@ -131,7 +131,7 @@ export async function applyLiveChanges(
 		const action = classifyFile(localHash, remoteHash, lastSynced);
 		if (action === "pull") {
 			await writeAndRecord(env, syncState, change.path, content, remoteHash, pulledPaths);
-		} else if (action === "conflict") {
+		} else if (action === "conflict" || action === "delete_conflict") {
 			conflictCount++;
 		} else if (action === "unchanged" && localHash !== null) {
 			syncState.files[change.path] = localHash;

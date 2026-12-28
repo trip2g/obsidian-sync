@@ -6,7 +6,9 @@ import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
 import { isAlwaysPublishable, assetFetchTarget } from "../utils";
+import { refusedHides } from "../hide";
 import type {
+	HideTarget,
 	SyncEnv,
 	SyncState,
 	LocalFile,
@@ -382,25 +384,14 @@ export class NodeEnv implements SyncEnv {
 		}
 	}
 
-	async hideNotes(paths: string[]): Promise<void> {
-		if (paths.length === 0) {
-			return;
-		}
+	async hideNotes(notes: HideTarget[]): Promise<string[]> {
+		if (notes.length === 0) return [];
 
-		try {
-			const result = await this.sdk.HideNotes({
-				input: { paths },
-			});
-
-			if ("message" in result.hideNotes) {
-				throw new Error(`Hide failed: ${result.hideNotes.message}`);
-			}
-
-			console.log(`✅ Hidden ${paths.length} notes`);
-		} catch (e) {
-			console.error(`❌ Failed to hide notes: ${e}`);
-			throw e;
-		}
+		const result = await this.sdk.HideNotes({ input: { notes } });
+		const refused = refusedHides(result.hideNotes);
+		const hidden = notes.length - refused.length;
+		if (hidden > 0) console.log(`✅ Hidden ${hidden} note(s)`);
+		return refused;
 	}
 
 	async fetchNoteContents(paths: string[]): Promise<NoteContent[]> {

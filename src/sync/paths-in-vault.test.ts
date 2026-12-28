@@ -159,6 +159,7 @@ describe("references and writes the user does not control", () => {
 			conflicts: [],
 			localOnly: [],
 			remoteOnly: [],
+			deleteConflicts: [],
 			localDeleted: [],
 			serverDeleted: [],
 			unchanged: 1,

@@ -114,8 +114,13 @@ export async function executePlan(
 		}
 	}
 
+	// 5. Report edits that conflict with a local delete, then hide safe paths.
+	for (const { path } of plan.deleteConflicts) {
+		const error = deleteConflict(path);
+		result.errors.push(error);
+		result.pushErrors.push(error);
+	}
 	// Stryker disable next-line ConditionalExpression,EqualityOperator: optimization - handleLocalDeleted handles empty array
-	// 5. Handle local-deleted files (hide on server)
 	if (plan.localDeleted.length > 0) {
 		const hideErrors = await handleLocalDeleted(env, plan.localDeleted, syncState);
 		result.errors.push(...hideErrors);
@@ -622,19 +627,30 @@ async function handleLocalDeleted(
 	}
 
 	const paths = localDeleted.map((c) => c.path);
+	let refused: Set<string>;
 	try {
-		await env.hideNotes(paths);
+		// Use the hash observed while planning, including for untracked
+		// --prune targets. A later edit must invalidate the hide.
+		const targets = localDeleted.map(({ path, remoteHash }) => {
+			if (!remoteHash) throw new Error(`Missing server hash for ${path}`);
+			return { path, expectedHash: remoteHash };
+		});
+		refused = new Set(await env.hideNotes(targets));
 	} catch (e) {
 		// Keep the base: without it the next two-way sync sees the note as new on
 		// the server and downloads it back.
 		return [`Failed to hide ${paths.join(", ")}: ${e}`];
 	}
 
-	// Remove from sync state
+	// Keep the previous base for refused paths so a retry cannot hide the edit.
 	for (const path of paths) {
-		delete syncState.files[path];
+		if (!refused.has(path)) delete syncState.files[path];
 	}
-	return [];
+	return [...refused].map(deleteConflict);
+}
+
+function deleteConflict(path: string): string {
+	return `Delete conflict for ${JSON.stringify(path)}: server content changed. Review the server version before deleting.`;
 }
 
 // ============ Asset Sync ============

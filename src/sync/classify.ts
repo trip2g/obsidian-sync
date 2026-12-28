@@ -41,7 +41,7 @@ export function classifyFile(
 	if (localHash === null && remoteHash !== null) {
 		// Was synced before -> deleted locally
 		if (lastSyncedHash) {
-			return "local_deleted";
+			return remoteHash === lastSyncedHash ? "local_deleted" : "delete_conflict";
 		}
 		// Never synced -> new remote file
 		return "remote_only";
@@ -136,6 +136,7 @@ export async function classifySync(env: ClassifyEnv): Promise<SyncPlan> {
 	const conflicts: FileClassification[] = [];
 	const localOnly: FileClassification[] = [];
 	const remoteOnly: FileClassification[] = [];
+	const deleteConflicts: FileClassification[] = [];
 	const localDeleted: FileClassification[] = [];
 	const serverDeleted: FileClassification[] = [];
 	let unchanged = 0;
@@ -176,6 +177,9 @@ export async function classifySync(env: ClassifyEnv): Promise<SyncPlan> {
 			case "remote_only":
 				remoteOnly.push(classification);
 				break;
+			case "delete_conflict":
+				deleteConflicts.push(classification);
+				break;
 			case "local_deleted":
 				localDeleted.push(classification);
 				break;
@@ -192,6 +196,7 @@ export async function classifySync(env: ClassifyEnv): Promise<SyncPlan> {
 		conflicts,
 		localOnly,
 		remoteOnly,
+		deleteConflicts,
 		localDeleted,
 		serverDeleted,
 		unchanged,

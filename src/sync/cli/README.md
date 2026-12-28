@@ -75,6 +75,7 @@ the effect, not just the number:
 | `To pull` | downloaded over the local file | ignored |
 | `Remote only` | **downloaded as new local files** | ignored |
 | `Local deleted` | **hidden on the server** | **hidden on the server** |
+| `Delete conflicts` | server edit kept, review required | server edit kept, review required |
 | `Server deleted` | kept locally | ignored |
 | `Conflicts` | whatever `--conflict-resolution` says (default `local`: local wins and is pushed) | same |
 
@@ -85,12 +86,19 @@ to disk. They are counted separately from `To pull` because they are new files
 rather than updates, so a plan reading `To pull: 0` / `Remote only: 25` will
 still create twenty-five local files.
 
-**A note deleted locally is hidden on the server**, with no flag involved. Once
+**A local deletion hides an unchanged server note**, with no flag involved. Once
 the sync state knows a file, its absence reads as a deletion; before the state
 knows it, the same absence reads as a new server note and the file is
 downloaded instead. So the same `rm` has opposite effects before and after the
 first sync. `--prune` is a separate, opt-in mechanism for notes the state never
 recorded — it is not what makes ordinary deletions propagate.
+
+**A delete conflict keeps the server edit visible.** If a tracked note is
+missing locally but has changed on the server since the last sync, the CLI
+reports the path and exits with status 1 on a real run. A change between
+planning and hiding also blocks that path. Other paths in the batch can
+succeed. Review the server version and restore it locally to accept it.
+Neither `--conflict-resolution` nor `--prune` overrides a delete conflict.
 
 **Conflicts default to `local`.** A first sync from a stale copy resolves every
 conflict by pushing the stale local version over the server's. Use
@@ -101,8 +109,7 @@ conflict by pushing the stale local version over the server's. Use
 
 `--prune` (alias `--mirror`) makes a push behave like `rsync --delete`: after
 enumerating local files it queries the server for every published note path
-under the synced prefix and **hides any that are not present in the local
-working tree**. Off by default; without it, sync behavior is unchanged.
+under the synced prefix and **hides missing paths except for delete conflicts**. Off by default; without it, sync behavior is unchanged.
 
 ### The failure mode it fixes
 
@@ -259,7 +266,7 @@ The contract suite is expected to fail until an unconfirmed run stops advancing 
 - `../execute.test.ts` ("updates syncState only for successfully pushed files") records the one path listed in a partial response. `atomic-sync.contract.ts` requires neither path to advance.
 - `../sync-failures.test.ts` ("a push batch that fails") keeps the other batch's progress. The contract rejects the second batch of 101 edits and requires the first 100 to remain uncommitted too.
 
-`atomic-sync.fixture.ts` returns one confirmed update in two ways: it omits the second note or lists both notes but only the first in `updated`. Neither simulates an explicit mismatch: `../../operations.graphql` does not select `hashMismatches` on pushes or hides.
+`atomic-sync.fixture.ts` returns one confirmed update in two ways: it omits the second note or lists both notes but only the first in `updated`. Neither simulates a push hash mismatch. Only the hide operation selects `hashMismatches` in `../../operations.graphql`.
 
 The fixture drops the commit reply both with and without publishing the new hashes. After acceptance, a second CLI process must not push the same changes again. These tests do not cover a competing edit before restart or prove server-side atomicity.
 

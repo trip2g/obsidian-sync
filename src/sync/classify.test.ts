@@ -30,7 +30,10 @@ describe("classifyFile", () => {
 	// Test 5: Remote only, was synced -> local_deleted
 	it("returns local_deleted when file was synced but deleted locally", () => {
 		expect(classifyFile(null, "abc123", "abc123")).toBe("local_deleted");
-		expect(classifyFile(null, "abc123", "old_hash")).toBe("local_deleted");
+	});
+
+	it("reports a delete conflict when the remote note changed since the last sync", () => {
+		expect(classifyFile(null, "abc123", "old_hash")).toBe("delete_conflict");
 	});
 
 	// Test 6: Local changed, remote unchanged -> push
@@ -64,7 +67,7 @@ describe("classifyFile", () => {
 		expect(result2).toStrictEqual("unchanged");
 
 		// Double-check it's a valid SyncAction string
-		expect(["unchanged", "push", "pull", "conflict", "local_only", "remote_only", "local_deleted", "server_deleted"]).toContain(result1);
+		expect(["unchanged", "push", "pull", "conflict", "local_only", "remote_only", "delete_conflict", "local_deleted", "server_deleted"]).toContain(result1);
 	});
 
 	// Test 11: Verify mutual exclusivity of conditions
@@ -88,7 +91,7 @@ describe("classifyFile", () => {
 		expect(neverSynced).not.toBe("local_deleted");
 
 		// Was synced -> local_deleted
-		const wasSynced = classifyFile(null, "hash", "old_hash");
+		const wasSynced = classifyFile(null, "hash", "hash");
 		expect(wasSynced).toBe("local_deleted");
 		expect(wasSynced).not.toBe("remote_only");
 	});
@@ -279,7 +282,7 @@ describe("classifySync", () => {
 		const env = createMockEnv(
 			[], // No local files
 			[{ path: "deleted.md", hash: "server_hash" }],
-			{ files: { "deleted.md": "old_synced_hash" } } // Was synced before
+			{ files: { "deleted.md": "server_hash" } } // Was synced before
 		);
 
 		const plan = await classifySync(env);
@@ -326,6 +329,7 @@ describe("classifySync", () => {
 				{ path: "pull.md", hash: "new_remote_hash" }, // Remote changed
 				{ path: "remote_only.md", hash: "brand_new" },
 				{ path: "local_deleted.md", hash: "still_on_server" },
+				{ path: "edited.md", hash: "changed" },
 			],
 			{
 				files: {
@@ -333,13 +337,15 @@ describe("classifySync", () => {
 					"push.md": "old_hash",
 					"pull.md": "hash:old_content", // lastSynced = local hash -> pull
 					"server_deleted.md": "was_synced",
-					"local_deleted.md": "was_synced",
+					"local_deleted.md": "still_on_server",
+					"edited.md": "base",
 				},
 			}
 		);
 
 		const plan = await classifySync(env);
 
+		expect(plan.deleteConflicts.map((file) => file.path)).toEqual(["edited.md"]);
 		// Verify all categories are populated
 		expect(plan.unchanged).toBe(1);
 		expect(plan.pushes).toHaveLength(1);
@@ -357,6 +363,7 @@ describe("classifySync", () => {
 			plan.conflicts.length +
 			plan.localOnly.length +
 			plan.remoteOnly.length +
+			plan.deleteConflicts.length +
 			plan.localDeleted.length +
 			plan.serverDeleted.length;
 		expect(plan.classifications).toHaveLength(totalCategorized);
@@ -365,7 +372,7 @@ describe("classifySync", () => {
 		for (const c of plan.classifications) {
 			expect(c.path).toBeDefined();
 			expect(c.action).toBeDefined();
-			expect(["unchanged", "push", "pull", "conflict", "local_only", "remote_only", "local_deleted", "server_deleted"]).toContain(c.action);
+			expect(["unchanged", "push", "pull", "conflict", "local_only", "remote_only", "delete_conflict", "local_deleted", "server_deleted"]).toContain(c.action);
 		}
 	});
 

@@ -1856,6 +1856,16 @@ function assetFetchTarget(apiUrl, url) {
 }
 __name(assetFetchTarget, "assetFetchTarget");
 
+// src/sync/hide.ts
+function refusedHides(result) {
+  if ("message" in result) throw new Error(`Hide failed: ${result.message}`);
+  if (!result.success || !Array.isArray(result.hashMismatches)) {
+    throw new Error("Server did not confirm conditional hides");
+  }
+  return result.hashMismatches.map(({ path: path6 }) => path6);
+}
+__name(refusedHides, "refusedHides");
+
 // src/sync/resolve.ts
 function pickByBasename(paths, name) {
   const wanted = name.toLowerCase();
@@ -2452,6 +2462,9 @@ var HideNotesDocument = gql`
   hideNotes(input: $input) {
     ... on HideNotesPayload {
       success
+      hashMismatches {
+        path
+      }
     }
     ... on ErrorPayload {
       message
@@ -2893,22 +2906,13 @@ var NodeEnv = class {
       throw e;
     }
   }
-  async hideNotes(paths) {
-    if (paths.length === 0) {
-      return;
-    }
-    try {
-      const result = await this.sdk.HideNotes({
-        input: { paths }
-      });
-      if ("message" in result.hideNotes) {
-        throw new Error(`Hide failed: ${result.hideNotes.message}`);
-      }
-      console.log(`\u2705 Hidden ${paths.length} notes`);
-    } catch (e) {
-      console.error(`\u274C Failed to hide notes: ${e}`);
-      throw e;
-    }
+  async hideNotes(notes) {
+    if (notes.length === 0) return [];
+    const result = await this.sdk.HideNotes({ input: { notes } });
+    const refused = refusedHides(result.hideNotes);
+    const hidden = notes.length - refused.length;
+    if (hidden > 0) console.log(`\u2705 Hidden ${hidden} note(s)`);
+    return refused;
   }
   async fetchNoteContents(paths) {
     if (paths.length === 0) {
@@ -3308,7 +3312,7 @@ function classifyFile(localHash, remoteHash, lastSyncedHash) {
   }
   if (localHash === null && remoteHash !== null) {
     if (lastSyncedHash) {
-      return "local_deleted";
+      return remoteHash === lastSyncedHash ? "local_deleted" : "delete_conflict";
     }
     return "remote_only";
   }
@@ -3371,6 +3375,7 @@ async function classifySync(env) {
   const conflicts = [];
   const localOnly = [];
   const remoteOnly = [];
+  const deleteConflicts = [];
   const localDeleted = [];
   const serverDeleted = [];
   let unchanged = 0;
@@ -3406,6 +3411,9 @@ async function classifySync(env) {
       case "remote_only":
         remoteOnly.push(classification);
         break;
+      case "delete_conflict":
+        deleteConflicts.push(classification);
+        break;
       case "local_deleted":
         localDeleted.push(classification);
         break;
@@ -3421,6 +3429,7 @@ async function classifySync(env) {
     conflicts,
     localOnly,
     remoteOnly,
+    deleteConflicts,
     localDeleted,
     serverDeleted,
     unchanged
@@ -3445,10 +3454,16 @@ function filterPlan(plan, options) {
   const conflicts = [];
   const localOnly = [];
   const remoteOnly = [];
+  const deleteConflicts = [];
   const localDeleted = [];
   const serverDeleted = [];
   let unchanged = 0;
   for (const c of plan.classifications) {
+    if (c.action === "delete_conflict") {
+      filteredClassifications.push(c);
+      deleteConflicts.push(c);
+      continue;
+    }
     if (excluded(c.path)) {
       if (c.remoteHash !== null) {
         const asHide = c.action === "local_deleted" ? c : { ...c, action: "local_deleted" };
@@ -3524,6 +3539,7 @@ function filterPlan(plan, options) {
     conflicts,
     localOnly,
     remoteOnly,
+    deleteConflicts,
     localDeleted,
     serverDeleted,
     unchanged
@@ -3591,6 +3607,11 @@ async function executePlan(env, plan, options = { twoWaySync: false }) {
       pushedNotes = pushResult.pushedNotes;
       result.warnings.push(...pushResult.warnings);
     }
+  }
+  for (const { path: path6 } of plan.deleteConflicts) {
+    const error = deleteConflict(path6);
+    result.errors.push(error);
+    result.pushErrors.push(error);
   }
   if (plan.localDeleted.length > 0) {
     const hideErrors = await handleLocalDeleted(env, plan.localDeleted, syncState);
@@ -3916,17 +3937,26 @@ async function handleLocalDeleted(env, localDeleted, syncState) {
     return [];
   }
   const paths = localDeleted.map((c) => c.path);
+  let refused;
   try {
-    await env.hideNotes(paths);
+    const targets = localDeleted.map(({ path: path6, remoteHash }) => {
+      if (!remoteHash) throw new Error(`Missing server hash for ${path6}`);
+      return { path: path6, expectedHash: remoteHash };
+    });
+    refused = new Set(await env.hideNotes(targets));
   } catch (e) {
     return [`Failed to hide ${paths.join(", ")}: ${e}`];
   }
   for (const path6 of paths) {
-    delete syncState.files[path6];
+    if (!refused.has(path6)) delete syncState.files[path6];
   }
-  return [];
+  return [...refused].map(deleteConflict);
 }
 __name(handleLocalDeleted, "handleLocalDeleted");
+function deleteConflict(path6) {
+  return `Delete conflict for ${JSON.stringify(path6)}: server content changed. Review the server version before deleting.`;
+}
+__name(deleteConflict, "deleteConflict");
 async function reconcileAssets(env, notes, twoWaySync) {
   const result = {
     uploaded: 0,
@@ -4297,7 +4327,7 @@ async function applyLiveChanges(env, changes, syncState) {
     const action = classifyFile(localHash, remoteHash, lastSynced);
     if (action === "pull") {
       await writeAndRecord(env, syncState, change.path, content, remoteHash, pulledPaths);
-    } else if (action === "conflict") {
+    } else if (action === "conflict" || action === "delete_conflict") {
       conflictCount++;
     } else if (action === "unchanged" && localHash !== null) {
       syncState.files[change.path] = localHash;
@@ -4959,11 +4989,12 @@ function formatPlanSummary(plan, conflictResolution) {
     ["To pull", plan.pulls.length, "downloaded over the local file"],
     ["Remote only", plan.remoteOnly.length, "downloaded as new local files"],
     ["Conflicts", plan.conflicts.length, CONFLICT_EFFECT[conflictResolution]],
+    ["Delete conflicts", plan.deleteConflicts.length, "server edits kept, manual review required"],
     ["Local deleted", plan.localDeleted.length, "hidden on the server"],
     ["Server deleted", plan.serverDeleted.length, "kept locally, state updated"]
   ];
   return rows.map(([label, count, effect]) => {
-    const head = `  ${`${label}:`.padEnd(16)}${count}`;
+    const head = `  ${`${label}:`.padEnd(18)}${count}`;
     return count > 0 && effect ? `${head}  \u2014 ${effect}` : head;
   });
 }
@@ -5191,6 +5222,10 @@ Deletions:
   effects before and after the first sync. Check the "Local deleted" line, and
   --dry-run, before syncing a tree you have removed files from.
 
+  If a locally deleted note changed on the server since the last sync, the
+  server edit stays visible. Review the delete conflict and restore the
+  desired version locally. --conflict-resolution does not override this check.
+
   A note deleted on the server is reported as "Server deleted"; the CLI keeps
   the local copy.
 
@@ -5388,6 +5423,9 @@ async function main() {
     console.log(line);
   }
   console.log("-".repeat(40));
+  for (const file of filteredPlan.deleteConflicts) {
+    console.log(`  Delete conflict: ${JSON.stringify(file.path)}`);
+  }
   if (args.verbose) {
     if (filteredPlan.pushes.length > 0) {
       console.log("\n\u{1F4E4} Files to push:");
@@ -5424,7 +5462,7 @@ async function main() {
     console.log("\n\u23F8\uFE0F Dry run - no changes made");
     return;
   }
-  const totalActions = filteredPlan.pushes.length + filteredPlan.localOnly.length + filteredPlan.pulls.length + filteredPlan.remoteOnly.length + filteredPlan.conflicts.length + filteredPlan.localDeleted.length + filteredPlan.serverDeleted.length;
+  const totalActions = filteredPlan.pushes.length + filteredPlan.localOnly.length + filteredPlan.pulls.length + filteredPlan.remoteOnly.length + filteredPlan.conflicts.length + filteredPlan.deleteConflicts.length + filteredPlan.localDeleted.length + filteredPlan.serverDeleted.length;
   console.log("\n\u{1F680} Executing sync...");
   const result = await executePlan(env, filteredPlan, { twoWaySync: args.twoWaySync });
   const exitCode = printSyncResult(result, totalActions, args.updatedOutput);

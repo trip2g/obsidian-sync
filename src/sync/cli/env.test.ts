@@ -236,13 +236,30 @@ describe("NodeEnv push and hide failures", () => {
 		}
 	});
 
+	it("sends conditional hides and reports refused paths even on success", async () => {
+		const HideNotes = vi.fn().mockResolvedValue({
+			hideNotes: { success: true, hashMismatches: [{ path: "b.md" }] },
+		});
+		const env = makeEnv({ HideNotes });
+		const notes = [{ path: "a.md", expectedHash: "a0" }, { path: "b.md", expectedHash: "b0" }];
+		await expect(env.hideNotes(notes)).resolves.toEqual(["b.md"]);
+		expect(HideNotes).toHaveBeenCalledWith({ input: { notes } });
+	});
+
+	it("does not fall back to blind hides without mismatch reporting", async () => {
+		const HideNotes = vi.fn().mockResolvedValue({ hideNotes: { success: true } });
+		const env = makeEnv({ HideNotes });
+		await expect(env.hideNotes([{ path: "a.md", expectedHash: "a0" }])).rejects.toThrow("conditional hides");
+		expect(HideNotes).toHaveBeenCalledTimes(1);
+	});
+
 	it("rejects when a hide fails", async () => {
 		const env = makeEnv({
 			HideNotes: () => Promise.reject(new Error("HTTP 502: Bad Gateway")),
 		});
 		const silence = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
-			await expect(env.hideNotes(["a.md"])).rejects.toThrow("HTTP 502");
+			await expect(env.hideNotes([{ path: "a.md", expectedHash: "base" }])).rejects.toThrow("HTTP 502");
 		} finally {
 			silence.mockRestore();
 		}

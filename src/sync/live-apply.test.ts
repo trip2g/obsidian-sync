@@ -62,6 +62,16 @@ function hideChange(path: string): NoteChangeItem {
 }
 
 describe("applyLiveChanges", () => {
+	it("counts a server update against a local deletion without restoring it or advancing the base", async () => {
+		const env = makeEnv();
+		const state = makeSyncState({ "note.md": makeHash("old") });
+		const result = await applyLiveChanges(env, [upsertChange("note.md", "update", "new")], state);
+
+		expect(result.conflictCount).toBe(1);
+		expect(env.writeFile).not.toHaveBeenCalled();
+		expect(state.files["note.md"]).toBe(makeHash("old"));
+	});
+
 	describe("upsert – file written and syncState updated", () => {
 		it("pulls an update when local is unchanged since last sync", async () => {
 			const localContent = "old content";

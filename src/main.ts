@@ -1344,6 +1344,7 @@ export default class Trip2gSyncPlugin extends Plugin {
 						conflicts: [],
 						localOnly: [],
 						remoteOnly: [],
+						deleteConflicts: [],
 						localDeleted: [],
 						serverDeleted: [],
 						unchanged: plan.unchanged,
